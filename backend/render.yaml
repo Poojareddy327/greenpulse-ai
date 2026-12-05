@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: greenpulse-api
+    env: docker
+    region: oregon
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
