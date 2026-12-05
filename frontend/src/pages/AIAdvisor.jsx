@@ -1404,23 +1404,36 @@ const AIAdvisor = () => {
                     type="button"
                     onClick={toggleVoiceInput}
                     disabled={isTranscribing}
-                    className={`px-3 py-2 flex items-center gap-2 text-xs font-semibold transition cursor-pointer ${
+                    className={`px-3 py-2 flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer ${
                       isRecording
-                        ? 'bg-[#9F3E30] text-[#FAF4EC]'
+                        ? 'bg-[#2D6A4F] text-[#FAF4EC]'
                         : isTranscribing
                           ? 'opacity-60 cursor-wait text-[#5F4533]'
-                          : 'text-[#2C1B10] hover:bg-[#DFCBB3]'
+                          : 'text-[#5F4533] hover:bg-[#DFCBB3]'
                     }`}
-                    title={isRecording ? 'Click to Stop & Send Voice' : 'Start Voice Question'}
+                    title={
+                      isRecording
+                        ? 'Mic ON — Listening... Click to Stop & Send'
+                        : 'Mic Off — Click to Turn Mic ON & Speak'
+                    }
                   >
                     {isTranscribing ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#2D6A4F]" />
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-[#2D6A4F]" />
+                        <span>Processing...</span>
+                      </>
                     ) : isRecording ? (
-                      <MicOff className="w-4 h-4" />
+                      <>
+                        <Mic className="w-4 h-4 animate-pulse" />
+                        <span>Mic ON</span>
+                        <Activity className="w-3.5 h-3.5 animate-pulse" />
+                      </>
                     ) : (
-                      <Mic className="w-4 h-4 text-[#2D6A4F]" />
+                      <>
+                        <MicOff className="w-4 h-4" />
+                        <span>Mic Off</span>
+                      </>
                     )}
-                    <Activity className="w-3.5 h-3.5 opacity-70" />
                   </button>
 
                   <select
