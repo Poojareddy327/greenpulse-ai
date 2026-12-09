@@ -17,16 +17,41 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, validator
 from typing import Optional, List, Dict, Any, Tuple
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import random
 import math
 import time
-import sqlite3
 import hashlib
 import hmac
 import secrets
 from pathlib import Path
+from database import (
+    DuplicateEmailError,
+    clear_eco_snap_photo,
+    complete_password_reset,
+    create_password_reset_otp,
+    create_user,
+    db_backend_name,
+    db_ping,
+    get_admin_overview,
+    get_full_user_state,
+    get_leaderboard_rows,
+    get_user_by_email,
+    get_user_by_id,
+    init_db,
+    record_user_login,
+    replace_user_goals,
+    save_chat_message,
+    save_eco_snap,
+    save_impact_record,
+    save_offset_pledge,
+    upload_image_to_supabase,
+    upsert_user_progress,
+    upsert_whatif_plan,
+    verify_password_reset_otp,
+)
+from email_service import send_otp_email
 from murf_service import generate_speech
 from ai_service import ask_ai_advisor, transcribe_audio, verify_ecosnap_image, scan_electricity_bill
 
@@ -103,6 +128,8 @@ class ImpactCalculation(BaseModel):
     laundry: Optional[float] = 0
     diet: str = "mixed"
     recycling: str = "sometimes"
+    billAmountInr: Optional[float] = 0
+    details: Optional[Dict[str, Any]] = None
 
 class ImpactResult(BaseModel):
     carbon: float
@@ -170,32 +197,58 @@ class AuthLoginRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=150)
     password: str = Field(..., min_length=1, max_length=128)
 
-AUTH_DB_PATH = Path(__file__).resolve().parent / "greenpulse.db"
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=150)
+
+class VerifyOtpRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=150)
+    otp: str = Field(..., min_length=6, max_length=6)
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=150)
+    otp: str = Field(..., min_length=6, max_length=6)
+    newPassword: str = Field(..., min_length=6, max_length=128)
+
+class ProgressUpdateRequest(BaseModel):
+    streakCount: int = Field(default=0, ge=0)
+    streakToday: bool = False
+    streakFreeze: int = Field(default=1, ge=0)
+    ecoPoints: int = Field(default=0, ge=0)
+    squadName: str = "Campus GreenSquad"
+    newSnap: Optional[Dict[str, Any]] = None
+
+class GoalItem(BaseModel):
+    id: Optional[Any] = None
+    title: str = Field(..., min_length=1, max_length=160)
+    current: float = 0
+    target: float = 100
+    completed: bool = False
+
+class GoalsUpdateRequest(BaseModel):
+    goals: List[GoalItem]
+
+class WhatIfUpdateRequest(BaseModel):
+    plan: Dict[str, Any]
+
+class OffsetPledgeRequest(BaseModel):
+    projectNames: str = Field(..., min_length=2, max_length=300)
+    tonsOffset: float = Field(..., gt=0, le=500)
+    amountInr: float = Field(default=0, ge=0)
+    mode: str = "verified-pledge"
+    pointsSpent: int = Field(default=0, ge=0)
+
 AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET", "greenpulse-local-auth-secret-change-in-prod")
-
-def _init_auth_db() -> None:
-    conn = sqlite3.connect(AUTH_DB_PATH)
-    try:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                email TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                salt TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-_init_auth_db()
+init_db()
 
 def _hash_password(password: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000).hex()
+
+def _hash_otp(email: str, otp: str) -> str:
+    return hmac.new(
+        AUTH_TOKEN_SECRET.encode("utf-8"),
+        f"{email}:{otp}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
 def _create_auth_token(user_id: int, email: str) -> str:
     payload = f"{user_id}:{email}:{int(time.time())}"
@@ -238,11 +291,28 @@ def read_root() -> Dict[str, Any]:
         }
     }
 
+def _get_optional_auth_user(request: Request) -> Optional[Tuple[int, str]]:
+    """Extract and verify Bearer auth token if present; return (user_id, email) or None."""
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.replace("Bearer ", "").strip() if auth_header.startswith("Bearer ") else ""
+    if not token:
+        return None
+    return _verify_auth_token(token)
+
+def _require_auth_user(request: Request) -> Tuple[int, str]:
+    """Require a valid Bearer token or raise HTTP 401."""
+    verified = _get_optional_auth_user(request)
+    if not verified:
+        raise HTTPException(status_code=401, detail="Session expired or invalid. Please sign in again.")
+    return verified
+
 @app.get("/health")
-def health_check() -> Dict[str, str]:
-    """Health check endpoint for monitoring"""
+def health_check() -> Dict[str, Any]:
+    """Health check endpoint for monitoring and database keepalive"""
     return {
         "status": "healthy",
+        "database": db_backend_name(),
+        "db_connected": db_ping(),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -267,81 +337,225 @@ def register_user(req: AuthRegisterRequest) -> Dict[str, Any]:
 
     salt = secrets.token_hex(16)
     pw_hash = _hash_password(req.password, salt)
-    created_at = datetime.now().isoformat()
 
-    conn = sqlite3.connect(AUTH_DB_PATH)
     try:
-        cur = conn.cursor()
-        cur.execute(
-            "INSERT INTO users (name, email, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)",
-            (clean_name, clean_email, pw_hash, salt, created_at),
-        )
-        conn.commit()
-        user_id = cur.lastrowid
-    except sqlite3.IntegrityError:
+        user = create_user(clean_name, clean_email, pw_hash, salt)
+    except DuplicateEmailError:
         raise HTTPException(status_code=400, detail="An account with this email already exists. Please sign in.")
-    finally:
-        conn.close()
 
-    token = _create_auth_token(user_id, clean_email)
-    return {
-        "user": {"id": str(user_id), "name": clean_name, "email": clean_email},
-        "token": token,
-    }
+    token = _create_auth_token(int(user["id"]), clean_email)
+    return {"user": user, "token": token}
 
 @app.post("/api/auth/login")
 def login_user(req: AuthLoginRequest) -> Dict[str, Any]:
-    """Authenticate an existing GreenPulse user"""
+    """Authenticate an existing GreenPulse user and update login audit columns"""
     clean_email = req.email.strip().lower()
-    conn = sqlite3.connect(AUTH_DB_PATH)
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT id, name, email, password_hash, salt FROM users WHERE email = ?",
-            (clean_email,),
-        )
-        row = cur.fetchone()
-    finally:
-        conn.close()
-
+    row = get_user_by_email(clean_email)
     if not row:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    user_id, name, email, stored_hash, salt = row
-    candidate_hash = _hash_password(req.password, salt)
-    if not hmac.compare_digest(candidate_hash, stored_hash):
+    candidate_hash = _hash_password(req.password, row["salt"])
+    if not hmac.compare_digest(candidate_hash, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    token = _create_auth_token(user_id, email)
+    user_id = int(row["id"])
+    record_user_login(user_id)
+    token = _create_auth_token(user_id, row["email"])
     return {
-        "user": {"id": str(user_id), "name": name, "email": email},
+        "user": {"id": str(user_id), "name": row["name"], "email": row["email"]},
         "token": token,
     }
 
 @app.get("/api/auth/me")
 def get_current_user(request: Request) -> Dict[str, Any]:
     """Verify session token and return authenticated user profile"""
-    auth_header = request.headers.get("authorization", "")
-    token = auth_header.replace("Bearer ", "").strip() if auth_header.startswith("Bearer ") else ""
-    verified = _verify_auth_token(token)
-    if not verified:
-        raise HTTPException(status_code=401, detail="Session expired or invalid. Please sign in again.")
-
-    user_id, email = verified
-    conn = sqlite3.connect(AUTH_DB_PATH)
-    try:
-        cur = conn.cursor()
-        cur.execute("SELECT id, name, email FROM users WHERE id = ? AND email = ?", (user_id, email))
-        row = cur.fetchone()
-    finally:
-        conn.close()
-
-    if not row:
+    user_id, email = _require_auth_user(request)
+    user = get_user_by_id(user_id, email)
+    if not user:
         raise HTTPException(status_code=401, detail="Account not found.")
-    return {"user": {"id": str(row[0]), "name": row[1], "email": row[2]}}
+    return {"user": user}
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, request: Request) -> Dict[str, Any]:
+    """Generate a 6-digit OTP and send it to the user's registered email address."""
+    clean_email = payload.email.strip().lower()
+    user = get_user_by_email(clean_email)
+    if not user:
+        raise HTTPException(status_code=404, detail="No registered account found with that email address.")
+
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    create_password_reset_otp(int(user["id"]), clean_email, _hash_otp(clean_email, otp), expires_at)
+
+    mail_result = send_otp_email(clean_email, otp, user.get("name", ""))
+    if mail_result.get("sent"):
+        return {
+            "status": "sent",
+            "provider": mail_result.get("provider"),
+            "message": f"6-digit OTP sent to {clean_email}. Check your inbox (valid for 10 minutes).",
+        }
+
+    client_host = request.client.host if request.client else ""
+    is_local_debug = (
+        os.getenv("DEBUG", "").strip().lower() == "true"
+        and client_host in ("127.0.0.1", "::1", "localhost", "testclient")
+    )
+    if is_local_debug and mail_result.get("provider") == "none":
+        return {
+            "status": "dev_fallback",
+            "provider": "local-preview",
+            "message": "Email SMTP is not configured in backend/.env yet — use the local preview OTP below (add SMTP_USER & SMTP_PASS for real email delivery).",
+            "devOtp": otp,
+        }
+
+    raise HTTPException(
+        status_code=503,
+        detail=f"Unable to send OTP email ({mail_result.get('error', 'SMTP not configured')}).",
+    )
+
+@app.post("/api/auth/verify-otp")
+def verify_reset_otp(payload: VerifyOtpRequest) -> Dict[str, Any]:
+    """Verify whether the provided 6-digit OTP matches and is still valid."""
+    clean_email = payload.email.strip().lower()
+    clean_otp = payload.otp.strip()
+    match = verify_password_reset_otp(clean_email, _hash_otp(clean_email, clean_otp))
+    if not match:
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP. Please request a new code.")
+    return {"valid": True}
+
+@app.post("/api/auth/reset-password")
+def reset_password(payload: ResetPasswordRequest) -> Dict[str, Any]:
+    """Reset the user's password after verifying their 6-digit email OTP."""
+    clean_email = payload.email.strip().lower()
+    clean_otp = payload.otp.strip()
+    if len(payload.newPassword.strip()) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters long.")
+
+    new_salt = secrets.token_hex(16)
+    new_hash = _hash_password(payload.newPassword, new_salt)
+    ok = complete_password_reset(clean_email, _hash_otp(clean_email, clean_otp), new_hash, new_salt)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP. Please request a new code.")
+
+    return {
+        "status": "reset_ok",
+        "message": "Password reset successfully! You can now sign in with your new password.",
+    }
+
+@app.get("/api/user/state")
+def get_user_state(request: Request) -> Dict[str, Any]:
+    """Load persisted impact history, EcoSnap streak/points, goals, and What-If plan for the signed-in user."""
+    user_id, email = _require_auth_user(request)
+    return get_full_user_state(user_id, email)
+
+@app.post("/api/user/progress")
+def save_user_progress(payload: ProgressUpdateRequest, request: Request) -> Dict[str, Any]:
+    """Save streak count, EcoPoints, GreenSquad name, and optional EcoSnap proof to database."""
+    user_id, email = _require_auth_user(request)
+    progress = upsert_user_progress(
+        user_id=user_id,
+        user_email=email,
+        streak_count=payload.streakCount,
+        streak_today=payload.streakToday,
+        streak_freeze=payload.streakFreeze,
+        eco_points=payload.ecoPoints,
+        squad_name=payload.squadName,
+    )
+    snap_id = None
+    image_url = None
+    if payload.newSnap:
+        snap = payload.newSnap
+        raw_img = snap.get("image")
+        if isinstance(raw_img, str) and raw_img:
+            image_url = upload_image_to_supabase(raw_img, folder="ecosnaps", user_email=email)
+        snap_id = save_eco_snap(
+            user_id=user_id,
+            user_email=email,
+            day_number=int(snap.get("day") or payload.streakCount or 1),
+            dimension=str(snap.get("dimension") or "Habit Proof"),
+            habit_caption=str(snap.get("caption") or ""),
+            co2_saved=str(snap.get("co2Saved") or ""),
+            points_earned=int(snap.get("pointsEarned") or 50),
+            verified_status=str(snap.get("status") or "Verified Real Proof"),
+            image_url=image_url,
+        )
+    return {"progress": progress, "snapId": snap_id, "imageUrl": image_url}
+
+@app.delete("/api/user/snaps/{snap_id}/photo")
+def delete_snap_photo(snap_id: int, request: Request) -> Dict[str, Any]:
+    """Delete an uploaded EcoSnap photo from Supabase Storage and clear its URL in the DB."""
+    user_id, _ = _require_auth_user(request)
+    cleared = clear_eco_snap_photo(user_id, snap_id)
+    if not cleared:
+        raise HTTPException(status_code=404, detail="Snap record not found.")
+    return {"deleted": True, "snapId": snap_id}
+
+@app.put("/api/user/goals")
+def save_user_goals(payload: GoalsUpdateRequest, request: Request) -> Dict[str, Any]:
+    """Persist user Dashboard sustainability goals to database."""
+    user_id, email = _require_auth_user(request)
+    saved = replace_user_goals(user_id, email, [g.model_dump() for g in payload.goals])
+    return {"goals": saved}
+
+@app.post("/api/user/whatif")
+def save_user_whatif(payload: WhatIfUpdateRequest, request: Request) -> Dict[str, Any]:
+    """Persist user What-If Simulator plan to database."""
+    user_id, email = _require_auth_user(request)
+    saved = upsert_whatif_plan(user_id, email, payload.plan)
+    return {"whatifPlan": saved}
+
+@app.post("/api/user/offsets")
+def create_offset_pledge(payload: OffsetPledgeRequest, request: Request) -> Dict[str, Any]:
+    """Record a verified Carbon Offset pledge or free EcoPoints redemption for the logged-in user."""
+    user_id, email = _require_auth_user(request)
+    cert_code = f"GP-OFF-{int(time.time()) % 1000000}-{secrets.token_hex(2).upper()}"
+    try:
+        pledge = save_offset_pledge(
+            user_id=user_id,
+            user_email=email,
+            certificate_code=cert_code,
+            project_names=payload.projectNames.strip(),
+            tons_offset=round(payload.tonsOffset, 3),
+            amount_inr=round(payload.amountInr, 2),
+            mode=payload.mode,
+            points_spent=payload.pointsSpent if payload.mode == "ecopoints-redeem" else 0,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    return {"pledge": pledge, "remainingEcoPoints": pledge.get("remainingEcoPoints")}
+
+@app.get("/api/leaderboard")
+def get_community_leaderboard() -> Dict[str, Any]:
+    """Return top GreenSquad leaderboard aggregated from database progress."""
+    return {"squads": get_leaderboard_rows(limit=10)}
+
+@app.get("/api/admin/overview")
+def admin_overview(request: Request) -> Dict[str, Any]:
+    """View registered user accounts, login counts, timestamps, and activity summary."""
+    admin_key = (os.getenv("ADMIN_API_KEY") or "").strip()
+    admin_emails = {
+        e.strip().lower() for e in (os.getenv("ADMIN_EMAILS") or "").split(",") if e.strip()
+    }
+    header_key = (request.headers.get("x-admin-key") or "").strip()
+
+    authorized = bool(admin_key and hmac.compare_digest(header_key, admin_key))
+    if not authorized:
+        auth_user = _get_optional_auth_user(request)
+        if auth_user:
+            uid, email = auth_user
+            if email.lower() in admin_emails or (not admin_key and not admin_emails and uid == 1):
+                authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required. Sign in as admin or pass X-Admin-Key.",
+        )
+
+    return get_admin_overview()
 
 @app.post("/api/calculate-impact", response_model=ImpactResult)
-def calculate_impact(data: ImpactCalculation) -> ImpactResult:
+def calculate_impact(data: ImpactCalculation, request: Request) -> ImpactResult:
     """Calculate environmental impact based on user habits"""
     
     try:
@@ -402,19 +616,43 @@ def calculate_impact(data: ImpactCalculation) -> ImpactResult:
         if not recommendations:
             recommendations.append("Great job! Keep up the sustainable lifestyle!")
         
-        return ImpactResult(
+        result = ImpactResult(
             carbon=round(total_carbon, 1),
             water=round(total_water, 0),
             score=round(score, 1),
             rating=rating,
             recommendations=recommendations[:3]
         )
+
+        auth_user = _get_optional_auth_user(request)
+        if auth_user:
+            uid, uemail = auth_user
+            save_impact_record(
+                user_id=uid,
+                user_email=uemail,
+                carbon=result.carbon,
+                water=result.water,
+                score=result.score,
+                rating=result.rating,
+                electricity_kwh=data.electricity or 0,
+                bill_amount_inr=data.billAmountInr or 0,
+                details=data.details or {
+                    "carMiles": data.carMiles,
+                    "publicTransport": data.publicTransport,
+                    "flights": data.flights,
+                    "diet": data.diet,
+                    "recycling": data.recycling,
+                },
+            )
+
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Calculation error: {str(e)}")
 
 @app.post("/api/ai-advisor")
-async def ai_advisor(query: AIQuery) -> Dict[str, Any]:
+async def ai_advisor(query: AIQuery, request: Request) -> Dict[str, Any]:
     """AI-powered eco advisor with dynamic LLM (Gemini) + contextual fallback"""
+    auth_user = _get_optional_auth_user(request)
     ai_result = await ask_ai_advisor(
         query.message,
         query.language or "en",
@@ -423,6 +661,15 @@ async def ai_advisor(query: AIQuery) -> Dict[str, Any]:
         user_context=query.userContext,
     )
     if ai_result.get("content"):
+        if auth_user:
+            save_chat_message(
+                user_id=auth_user[0],
+                user_email=auth_user[1],
+                language=query.language or "en",
+                user_message=query.message,
+                ai_response=ai_result["content"],
+                source=str(ai_result.get("source") or "gemini"),
+            )
         return {
             "message": ai_result["content"],
             "tips": ["Ask follow-up questions", "Save money on bills", "Track daily streak"],
@@ -452,6 +699,16 @@ async def ai_advisor(query: AIQuery) -> Dict[str, Any]:
             "tips": ["Ask how to cut AC bills", "Ask about the 100-day plant streak", "Check your Calculator score"],
             "impact": "GreenPulse Sustainability Scope Only"
         }
+
+    if auth_user:
+        save_chat_message(
+            user_id=auth_user[0],
+            user_email=auth_user[1],
+            language=query.language or "en",
+            user_message=query.message,
+            ai_response=response["message"],
+            source="fallback",
+        )
     
     return response
 
@@ -491,12 +748,23 @@ async def ecosnap_verify(request: EcoSnapVerifyRequest) -> Dict[str, Any]:
     )
 
 @app.post("/api/bill/scan")
-async def bill_scan(request: BillScanRequest) -> Dict[str, Any]:
+async def bill_scan(bill_req: BillScanRequest, request: Request) -> Dict[str, Any]:
     """Extract kWh units, amount, and rupee-saving plan from an electricity bill photo"""
-    return await scan_electricity_bill(
-        request.image,
-        request.mimeType or "image/jpeg"
+    result = await scan_electricity_bill(
+        bill_req.image,
+        bill_req.mimeType or "image/jpeg"
     )
+    auth_user = _get_optional_auth_user(request)
+    if auth_user and bill_req.image:
+        image_url = upload_image_to_supabase(
+            bill_req.image,
+            mime_type=bill_req.mimeType or "image/jpeg",
+            folder="bills",
+            user_email=auth_user[1],
+        )
+        if image_url:
+            result["billImageUrl"] = image_url
+    return result
 
 @app.get("/api/challenges")
 def get_challenges() -> Dict[str, List[Dict[str, Any]]]:

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
+import { syncWhatIfToServer } from '../utils/api'
 import {
   Sparkles,
   Zap,
@@ -200,6 +201,7 @@ const WhatIfSimulator = ({ onPlanApplied }) => {
 
     setAppliedAt(timestamp)
     setJustApplied(true)
+    syncWhatIfToServer(payload)
     if (onPlanApplied) {
       onPlanApplied(payload)
     }

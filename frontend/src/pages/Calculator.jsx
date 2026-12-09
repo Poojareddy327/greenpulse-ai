@@ -19,6 +19,7 @@ import {
   Calculator as CalcIcon,
 } from 'lucide-react'
 import EcoWrappedModal from '../components/EcoWrappedModal'
+import { getApiBase, getAuthHeaders } from '../utils/api'
 
 const Calculator = () => {
   const personas = {
@@ -118,13 +119,11 @@ const Calculator = () => {
     setBillError(null)
     setBillResult(null)
     try {
-      const endpoint = import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api/bill/scan`
-        : '/api/bill/scan'
+      const endpoint = `${getApiBase()}/api/bill/scan`
 
       const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ image: imageDataUrl }),
       })
 
@@ -251,32 +250,108 @@ const Calculator = () => {
     const nationalAverage = 420
     const diffPercent = Math.round(((nationalAverage - totalCarbon) / nationalAverage) * 100)
 
-    const recommendations = []
-    if (carbonTransport > 60) {
-      recommendations.push(
-        'Replacing 1–2 driving days with metro or cycling cuts ~45 kg CO₂ monthly.'
-      )
+    const actionCandidates = []
+    if (formData.carMiles > 10) {
+      const cutUnits = Math.max(5, Math.round(formData.carMiles * 0.35))
+      const savedTransportKg = Math.max(8, Math.round(carbonTransport * 0.35))
+      const boostPts = Math.max(1, Math.min(12, Math.round(savedTransportKg / 12)))
+      const transitHint =
+        formData.publicTransport < 4
+          ? ` and bump public transit from ${formData.publicTransport} to ${formData.publicTransport + 3} trips/wk`
+          : ''
+      actionCandidates.push({
+        category: 'Transport',
+        title: `Cut private driving from ${formData.carMiles} to ${Math.max(0, formData.carMiles - cutUnits)} ${unitSystem}/wk${transitHint}`,
+        detail: `Your driving causes ${Math.round(carbonTransport)} kg CO₂/mo — this swap cuts ~${savedTransportKg} kg CO₂/mo.`,
+        pts: boostPts,
+      })
     }
-    if (formData.electricity > 300) {
-      recommendations.push(
-        'Setting AC to 24°C and using LED bulbs saves ~30% on electricity emissions.'
-      )
+    if (formData.electricity > 80) {
+      const targetKwh = Math.max(40, Math.round(formData.electricity * 0.78))
+      const savedElecKg = Math.max(6, Math.round(carbonElectricity * 0.22))
+      const savedInr = Math.round((formData.electricity - targetKwh) * 7.5)
+      const boostPts = Math.max(1, Math.min(10, Math.round(savedElecKg / 12)))
+      actionCandidates.push({
+        category: 'Electricity',
+        title: `Lower electricity from ${formData.electricity} to ~${targetKwh} kWh/mo (AC 24–25°C, LEDs, unplug idle)`,
+        detail: `Cuts ~${savedElecKg} kg CO₂/mo and saves ~₹${savedInr}/mo on power bills.`,
+        pts: boostPts,
+      })
     }
-    if (formData.showerMinutes > 10) {
-      recommendations.push(
-        'Shortening showers to 6–7 minutes saves over 1,200 liters of water every month.'
-      )
+    if (formData.heating > 20) {
+      const targetHeat = Math.round(formData.heating * 0.75)
+      const savedHeatKg = Math.max(6, Math.round(carbonHeating * 0.25))
+      const boostPts = Math.max(1, Math.min(8, Math.round(savedHeatKg / 12)))
+      actionCandidates.push({
+        category: 'Heating / LPG',
+        title: `Reduce heating/cooking fuel from ${formData.heating} to ~${targetHeat} units/mo`,
+        detail: `Using lids, pressure cookers & efficient settings cuts ~${savedHeatKg} kg CO₂/mo.`,
+        pts: boostPts,
+      })
     }
-    if (formData.diet === 'meat-heavy') {
-      recommendations.push(
-        'Trying 2 plant-forward dinners each week lowers dietary emissions by ~25%.'
-      )
+    if (formData.recycling !== 'always') {
+      const gainPts = 12 - recyclingBonus
+      actionCandidates.push({
+        category: 'Recycling',
+        title: `Upgrade recycling habit from "${formData.recycling}" (+${recyclingBonus}) to "always" (+12)`,
+        detail: `Separate dry/wet waste daily & carry a steel bottle/cloth bag for +${gainPts} bonus pts.`,
+        pts: Math.max(2, gainPts),
+      })
     }
-    if (recommendations.length === 0) {
-      recommendations.push(
-        'Outstanding footprint! Maintain your low-carbon habits and log daily EcoSnaps.'
-      )
+    if (formData.showerMinutes > 5 || formData.laundry > 1) {
+      const targetMins = Math.max(4, formData.showerMinutes - 3)
+      const targetLaundry = Math.max(1, formData.laundry - 1)
+      const savedWaterL = Math.max(300, Math.round(waterShower * 0.3 + waterLaundry * 0.25))
+      const boostPts = Math.max(1, Math.min(6, Math.round(savedWaterL / 1200)))
+      actionCandidates.push({
+        category: 'Water',
+        title: `Trim showers from ${formData.showerMinutes} to ${targetMins} min/day & laundry from ${formData.laundry} to ${targetLaundry} loads/wk`,
+        detail: `Saves ~${savedWaterL.toLocaleString()} L water/month (from ${Math.round(waterShower + waterLaundry).toLocaleString()} L current routine).`,
+        pts: boostPts,
+      })
     }
+    if (formData.diet !== 'vegan') {
+      const nextDietKg =
+        formData.diet === 'meat-heavy' ? 2.1 * 30 : formData.diet === 'mixed' ? 1.8 * 30 : 1.5 * 30
+      const savedDietKg = Math.max(6, Math.round(carbonDiet - nextDietKg))
+      const dietStep =
+        formData.diet === 'meat-heavy'
+          ? 'Switch 3–4 weekly meals from meat-heavy to plant/veg dishes'
+          : formData.diet === 'mixed'
+            ? 'Replace 2 meat meals/wk in your mixed diet with lentil or veg bowls'
+            : 'Try 2 dairy-free plant-only days/wk beyond your vegetarian diet'
+      actionCandidates.push({
+        category: 'Diet',
+        title: dietStep,
+        detail: `Current "${formData.diet}" diet emits ${Math.round(carbonDiet)} kg CO₂/mo — saves ~${savedDietKg} kg CO₂.`,
+        pts: Math.max(1, Math.min(7, Math.round(savedDietKg / 12))),
+      })
+    }
+    if (formData.flights > 0) {
+      const savedFlightKg = Math.max(5, Math.round(carbonFlights * 0.4))
+      actionCandidates.push({
+        category: 'Flights',
+        title: `Replace ${Math.max(1, Math.round(formData.flights * 0.4))} of your ${formData.flights} flight hrs/yr with rail or video calls`,
+        detail: `Avoids ~${savedFlightKg} kg CO₂/mo averaged over the year.`,
+        pts: Math.max(1, Math.min(8, Math.round(savedFlightKg / 12))),
+      })
+    }
+
+    if (actionCandidates.length === 0) {
+      actionCandidates.push({
+        category: 'EcoMaster',
+        title: 'Keep maintaining your low-impact inputs & log daily EcoSnaps in Challenges',
+        detail: `At ${Math.round(totalCarbon)} kg CO₂/mo you are already in peak sustainability territory.`,
+        pts: 1,
+      })
+    }
+
+    const scoreBoostActions = actionCandidates.sort((a, b) => b.pts - a.pts).slice(0, 4)
+    const potentialScore = Math.min(
+      100,
+      score + scoreBoostActions.reduce((sum, item) => sum + item.pts, 0)
+    )
+    const recommendations = scoreBoostActions.map(item => `${item.title} (${item.detail})`)
 
     const transportKg = Math.max(10, Math.round(carbonTransport + carbonFlights))
     const energyKg = Math.max(10, Math.round(carbonElectricity + carbonHeating))
@@ -314,6 +389,8 @@ const Calculator = () => {
         },
       ],
       recommendations,
+      scoreBoostActions,
+      potentialScore,
     }
   }, [formData, unitSystem])
 
@@ -370,10 +447,9 @@ const Calculator = () => {
     }
 
     try {
-      const API_URL = import.meta.env.VITE_API_URL || 'https://greenpulse-api-wv14.onrender.com'
-      await fetch(`${API_URL}/api/calculate-impact`, {
+      await fetch(`${getApiBase()}/api/calculate-impact`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           carMiles: parseFloat(formData.carMiles) || 0,
           publicTransport: parseFloat(formData.publicTransport) || 0,
@@ -384,6 +460,13 @@ const Calculator = () => {
           laundry: parseFloat(formData.laundry) || 0,
           diet: formData.diet,
           recycling: formData.recycling,
+          billAmountInr: billResult?.billAmountInr || 0,
+          details: {
+            score: snapshot.score,
+            carbon: snapshot.carbon,
+            water: snapshot.water,
+            billImageUrl: billResult?.billImageUrl || null,
+          },
         }),
       }).catch(() => {
         // Offline fallback handled cleanly via local summary
@@ -998,20 +1081,47 @@ const Calculator = () => {
                   <span className="text-[#2D6A4F] tabular-nums">{displayResult.carbon} kg</span>
                 </div>
 
-                {/* Top Reductions */}
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#5F4533] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#2D6A4F]" />
-                    <span>Top Ways to Cut Faster</span>
+                {/* Clear Action Plan to Boost EcoScore */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#5F4533] flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#2D6A4F]" />
+                      <span>Next Activities to Boost Score</span>
+                    </div>
+                    {displayResult.potentialScore > displayResult.score && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#DCEAD9] border border-[#AFC8AA] text-[10px] font-bold text-[#2D6A4F] tabular-nums">
+                        Reach up to {displayResult.potentialScore}/100 pts
+                      </span>
+                    )}
                   </div>
-                  <div className="space-y-1.5">
-                    {displayResult.recommendations.slice(0, 3).map((rec, i) => (
-                      <p
-                        key={i}
-                        className="text-xs text-[#2C1B10] leading-relaxed border-l-2 border-[#2D6A4F] pl-3 py-0.5"
+                  <div className="space-y-2">
+                    {(displayResult.scoreBoostActions || []).map((action, idx) => (
+                      <div
+                        key={action.category + idx}
+                        className="p-2.5 rounded-xl bg-[#EFE2D1]/70 border border-[#DFCBB3] flex items-start justify-between gap-2.5"
                       >
-                        {rec}
-                      </p>
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span className="w-5 h-5 rounded-full bg-[#2D6A4F] text-[#FAF4EC] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#2D6A4F]">
+                                {action.category}
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-[#2C1B10] leading-snug">
+                              {action.title}
+                            </div>
+                            <div className="text-[11px] text-[#5F4533] leading-snug mt-0.5">
+                              {action.detail}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-[#DCEAD9] text-[#2D6A4F] text-[10px] font-extrabold shrink-0 whitespace-nowrap tabular-nums">
+                          +{action.pts} pts
+                        </span>
+                      </div>
                     ))}
                   </div>
                 </div>

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useLocation, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Bot, X, Send, Sparkles, Maximize2, Loader2 } from 'lucide-react'
+import { getApiBase, getAuthHeaders } from '../utils/api'
 
 const STORAGE_MESSAGES_KEY = 'gpa_advisor_messages'
 const STORAGE_LANG_KEY = 'gpa_advisor_lang'
@@ -119,9 +120,7 @@ const FloatingEcoAdvisor = () => {
     setIsSending(true)
 
     try {
-      const endpoint = import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api/ai-advisor`
-        : '/api/ai-advisor'
+      const endpoint = `${getApiBase()}/api/ai-advisor`
 
       const historyPayload = updatedWithUser.slice(-6).map(m => ({
         role: m.type === 'user' ? 'user' : 'assistant',
@@ -137,7 +136,7 @@ const FloatingEcoAdvisor = () => {
 
       const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           message: queryText,
           language,

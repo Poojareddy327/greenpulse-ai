@@ -29,8 +29,16 @@ import {
   Share2,
   Copy,
   Plus,
+  History,
+  Trash2,
 } from 'lucide-react'
 import EcoWrappedModal from '../components/EcoWrappedModal'
+import {
+  deleteSnapPhotoFromServer,
+  getApiBase,
+  getAuthHeaders,
+  syncProgressToServer,
+} from '../utils/api'
 
 const Challenges = () => {
   const [activeTab, setActiveTab] = useState('streaks')
@@ -80,6 +88,7 @@ const Challenges = () => {
   const [autoDetectEnabled, setAutoDetectEnabled] = useState(true)
   const [liveDetection, setLiveDetection] = useState(null)
   const [wrappedOpen, setWrappedOpen] = useState(false)
+  const [previousModalOpen, setPreviousModalOpen] = useState(false)
   const [squadName, setSquadName] = useState(() => {
     try {
       return localStorage.getItem('gpa_squad_name') || 'Campus GreenSquad'
@@ -138,6 +147,65 @@ const Challenges = () => {
     },
   ]
 
+  const captureIdeas = [
+    {
+      title: 'Steel / Copper Bottle',
+      hint: 'Refill instead of plastic',
+      icon: '🥤',
+      dimId: 'plastic',
+      img: 'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Cloth Tote / Jute Bag',
+      hint: 'Carry for groceries',
+      icon: '🛍️',
+      dimId: 'plastic',
+      img: 'https://images.unsplash.com/photo-1597484661643-2f5fef640dd1?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Bicycle / Walk Trip',
+      hint: 'Pedal or walk short hops',
+      icon: '🚲',
+      dimId: 'commute',
+      img: 'https://images.unsplash.com/photo-1485965120184-e220f721d03e?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Metro / Bus Commute',
+      hint: 'Show transit pass or ride',
+      icon: '🚌',
+      dimId: 'commute',
+      img: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Home Tiffin / Eco Bowl',
+      hint: 'Plant meal in steel box',
+      icon: '🍱',
+      dimId: 'food',
+      img: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Zero Food Waste Plate',
+      hint: 'Finish meal cleanly',
+      icon: '🥗',
+      dimId: 'food',
+      img: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Watering Home Plants',
+      hint: 'Reuse RO/rinse water',
+      icon: '🪴',
+      dimId: 'energy',
+      img: 'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=240&q=80',
+    },
+    {
+      title: 'Daylight Study / No AC',
+      hint: 'Curtains open, fan on',
+      icon: '☀️',
+      dimId: 'energy',
+      img: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=240&q=80',
+    },
+  ]
+
   // Start Live Webcam Stream
   const startLiveCamera = async () => {
     setCameraError(null)
@@ -179,13 +247,11 @@ const Challenges = () => {
 
   // Call Backend Gemini Vision Verification API
   const verifyImageWithVision = async (imageSource, dimensionHint = 'auto') => {
-    const endpoint = import.meta.env.VITE_API_URL
-      ? `${import.meta.env.VITE_API_URL}/api/ecosnap/verify`
-      : '/api/ecosnap/verify'
+    const endpoint = `${getApiBase()}/api/ecosnap/verify`
 
     const resp = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({
         image: imageSource,
         dimension: dimensionHint,
@@ -522,7 +588,9 @@ const Challenges = () => {
 
   // Confirm and Post Snap
   const handlePostSnap = () => {
-    if (!scanResult?.verified) return
+    if (!scanResult?.verified) {
+      return
+    }
 
     const newDay = streakCount + 1
     const newPoints = ecoPoints + 50
@@ -530,14 +598,16 @@ const Challenges = () => {
     setIsStreakCompletedToday(true)
     setEcoPoints(newPoints)
 
-    const currentDim = dimensions.find(d => d.id === selectedDimension)
+    const currentDim = dimensions.find(d => d.id === selectedDimension) || dimensions[0]
+    const snapId = Date.now()
     const newSnap = {
-      id: Date.now(),
+      id: snapId,
       day: newDay,
       date: 'Just now',
       dimension: currentDim?.name,
       icon: currentDim?.icon,
-      image: photoPreview,
+      image: currentDim?.sampleImg,
+      capturedImage: photoPreview,
       caption: `Day ${newDay} EcoSnap completed! Verified real-life action 🌿`,
       co2Saved: `${currentDim?.co2} CO₂`,
       status: 'Verified Real Proof',
@@ -555,11 +625,92 @@ const Challenges = () => {
       console.warn('Failed to save snap to localStorage:', err)
     }
 
+    syncProgressToServer({
+      streakCount: newDay,
+      streakToday: true,
+      streakFreeze: freezeCount,
+      ecoPoints: newPoints,
+      squadName,
+      newSnap: {
+        day: newDay,
+        dimension: currentDim?.name || 'Habit Proof',
+        caption: newSnap.caption,
+        co2Saved: newSnap.co2Saved,
+        pointsEarned: 50,
+        status: newSnap.status,
+        image: photoPreview,
+      },
+    }).then(res => {
+      if (res?.imageUrl || res?.snapId) {
+        setSnapTimeline(prev => {
+          const synced = prev.map(item =>
+            item.id === snapId
+              ? {
+                  ...item,
+                  dbId: res.snapId || item.dbId,
+                  capturedImage: res.imageUrl || item.capturedImage,
+                }
+              : item
+          )
+          try {
+            localStorage.setItem('gpa_snap_timeline', JSON.stringify(synced))
+          } catch {
+            // ignore storage errors
+          }
+          return synced
+        })
+      }
+    })
+
     setModalOpen(false)
     setPhotoPreview(null)
     setScanResult(null)
     stopLiveCamera()
   }
+
+  const handleDeleteCapturedPhoto = snap => {
+    const serverId = snap?.dbId || (typeof snap?.id === 'number' && snap.id < 1e12 ? snap.id : null)
+    setSnapTimeline(prev => {
+      const updated = prev.map(item =>
+        item.id === snap.id
+          ? {
+              ...item,
+              capturedImage: null,
+              image: getDimensionVisual(item.dimension).sampleImg,
+            }
+          : item
+      )
+      try {
+        localStorage.setItem('gpa_snap_timeline', JSON.stringify(updated))
+      } catch {
+        // ignore storage errors
+      }
+      return updated
+    })
+    if (serverId) {
+      deleteSnapPhotoFromServer(serverId)
+    }
+  }
+
+  const getDimensionVisual = dimName => {
+    const found = dimensions.find(d => d.name === dimName || d.id === dimName)
+    return found || dimensions[0]
+  }
+
+  const getCapturedPhoto = snap => {
+    if (snap?.capturedImage) {
+      return snap.capturedImage
+    }
+    if (
+      typeof snap?.image === 'string' &&
+      (snap.image.startsWith('data:image') || snap.image.includes('supabase.co/storage'))
+    ) {
+      return snap.image
+    }
+    return null
+  }
+
+  const previousUserSnaps = snapTimeline.filter(snap => Boolean(getCapturedPhoto(snap)))
 
   const handleJoinSquad = name => {
     const clean = name.trim()
@@ -573,6 +724,13 @@ const Challenges = () => {
     } catch {
       // ignore storage failure
     }
+    syncProgressToServer({
+      streakCount,
+      streakToday: isStreakCompletedToday,
+      streakFreeze: freezeCount,
+      ecoPoints,
+      squadName: clean,
+    })
   }
 
   const handleCopySquadInvite = async () => {
@@ -850,72 +1008,133 @@ const Challenges = () => {
                 </p>
               </div>
 
-              <button
-                onClick={() => {
-                  setModalOpen(true)
-                  setInputMode('camera')
-                }}
-                className="btn-primary text-sm py-2 px-4 inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Camera className="w-4 h-4" /> Snap Today's Habit
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviousModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl border border-[#CDB69A] bg-[#FAF4EC] hover:bg-[#DFCBB3] text-xs font-bold text-[#2C1B10] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="View your previously uploaded EcoSnap camera photos"
+                >
+                  <History className="w-3.5 h-3.5 text-[#2D6A4F]" />
+                  <span>Previous ({previousUserSnaps.length})</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setModalOpen(true)
+                    setInputMode('camera')
+                  }}
+                  className="btn-primary text-sm py-2 px-4 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" /> Snap Today's Habit
+                </button>
+              </div>
+            </div>
+
+            {/* What You Can Capture Today - Quick Visual Guide */}
+            <div className="bg-[#FAF4EC] p-4 rounded-xl border border-[#DFCBB3]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-[#2D6A4F] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  What Can You Capture Today? (Click any idea to snap)
+                </h4>
+                <span className="text-[11px] text-[#5F4533]">
+                  Hold any of these in front of camera · No single-use plastic bottles
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {captureIdeas.map(idea => (
+                  <button
+                    key={idea.title}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDimension(idea.dimId)
+                      setModalOpen(true)
+                      setInputMode('camera')
+                    }}
+                    className="text-left p-2 rounded-xl bg-[#EFE2D1]/70 hover:bg-[#DFCBB3]/80 border border-[#CDB69A] transition-colors cursor-pointer flex items-center gap-2.5 group"
+                  >
+                    <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#DFCBB3] border border-[#CDB69A]">
+                      <img
+                        src={idea.img}
+                        alt={idea.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        loading="lazy"
+                      />
+                      <span className="absolute bottom-0.5 right-0.5 text-[10px] bg-black/65 rounded px-1 leading-tight">
+                        {idea.icon}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#2C1B10] truncate">{idea.title}</div>
+                      <div className="text-[11px] text-[#5F4533] leading-snug truncate">
+                        {idea.hint}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Grid of Snaps */}
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {snapTimeline.map(snap => (
-                <motion.div
-                  key={snap.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  whileHover={{ y: -6, scale: 1.02 }}
-                  className="glass-card rounded-2xl overflow-hidden border border-[#CDB69A] flex flex-col group relative"
-                >
-                  {/* Image with Snapchat-like Sticker Overlay */}
-                  <div className="relative h-64 overflow-hidden bg-bgDark">
-                    <img
-                      src={snap.image}
-                      alt={snap.dimension}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
+              {snapTimeline.map(snap => {
+                const visual = getDimensionVisual(snap.dimension)
+                const displayImage = visual.sampleImg
+                const displayIcon = snap.icon || visual.icon
+                return (
+                  <motion.div
+                    key={snap.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    whileHover={{ y: -6, scale: 1.02 }}
+                    className="glass-card rounded-2xl overflow-hidden border border-[#CDB69A] flex flex-col group relative"
+                  >
+                    {/* Clean Category Indicator Card (raw camera selfie stored cleanly in Previous modal) */}
+                    <div className="relative h-64 overflow-hidden bg-bgDark">
+                      <img
+                        src={displayImage}
+                        alt={snap.dimension}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
 
-                    {/* Dark gradient overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-bgDark via-transparent to-black/40" />
+                      {/* Dark gradient overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-bgDark via-transparent to-black/40" />
 
-                    {/* Snapchat Top Badge */}
-                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-                      <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-bold text-accent flex items-center gap-1 border border-accent/30">
-                        🔥 DAY {snap.day}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-full bg-[#DCEAD9]0/80 backdrop-blur-md text-[10px] font-bold text-white flex items-center gap-1">
-                        <CheckCircle className="w-3 h-3" /> {snap.status}
-                      </span>
-                    </div>
-
-                    {/* Snapchat Bottom Sticker */}
-                    <div className="absolute bottom-3 left-3 right-3 p-2.5 rounded-xl bg-black/70 backdrop-blur-md border border-[#CDB69A]">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                        <span>{snap.icon}</span>
-                        <span className="truncate">{snap.dimension}</span>
+                      {/* Top Badge */}
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                        <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-bold text-accent flex items-center gap-1 border border-accent/30">
+                          🔥 DAY {snap.day}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-[#DCEAD9]/90 backdrop-blur-md text-[10px] font-bold text-[#2D6A4F] flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3" /> {snap.status}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-[#2E5A36] font-medium mt-0.5">
-                        Saved: {snap.co2Saved}
+
+                      {/* Bottom Category Sticker */}
+                      <div className="absolute bottom-3 left-3 right-3 p-2.5 rounded-xl bg-black/70 backdrop-blur-md border border-[#CDB69A]">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                          <span>{displayIcon}</span>
+                          <span className="truncate">{snap.dimension}</span>
+                        </div>
+                        <div className="text-[11px] text-[#B7E4C7] font-medium mt-0.5">
+                          Saved: {snap.co2Saved}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Caption & Metadata */}
-                  <div className="p-4 flex-1 flex flex-col justify-between">
-                    <p className="text-xs text-textLight/90 leading-relaxed italic mb-3">
-                      "{snap.caption}"
-                    </p>
-                    <div className="text-[11px] text-textMuted flex items-center justify-between pt-2 border-t border-[#DFCBB3]">
-                      <span>{snap.date}</span>
-                      <span className="text-primary font-medium">+50 pts</span>
+                    {/* Caption & Metadata */}
+                    <div className="p-4 flex-1 flex flex-col justify-between">
+                      <p className="text-xs text-textLight/90 leading-relaxed italic mb-3">
+                        "{snap.caption}"
+                      </p>
+                      <div className="text-[11px] text-textMuted flex items-center justify-between pt-2 border-t border-[#DFCBB3]">
+                        <span>{snap.date}</span>
+                        <span className="text-primary font-medium">+50 pts</span>
+                      </div>
                     </div>
-                  </div>
-                </motion.div>
-              ))}
+                  </motion.div>
+                )
+              })}
             </div>
           </div>
         )}
@@ -1661,6 +1880,87 @@ const Challenges = () => {
               >
                 Got It! Let's Keep Streaking 🔥
               </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Previous Uploaded EcoSnaps Vault Modal */}
+      <AnimatePresence>
+        {previousModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="glass-card max-w-3xl w-full p-6 rounded-3xl border border-[#CDB69A] bg-[#F6EDE0] shadow-2xl space-y-4 max-h-[85vh] flex flex-col"
+            >
+              <div className="flex items-center justify-between border-b border-[#DFCBB3] pb-3">
+                <div>
+                  <h3 className="text-xl font-bold text-[#2C1B10] flex items-center gap-2">
+                    <History className="w-5 h-5 text-[#2D6A4F]" />
+                    Previous Captured EcoSnaps ({previousUserSnaps.length})
+                  </h3>
+                  <p className="text-xs text-[#5F4533] mt-0.5">
+                    Your personal snap archive stays tucked here while the main journal stays clean.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviousModalOpen(false)}
+                  className="p-2 rounded-full hover:bg-[#EFE2D1] text-[#5F4533] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto pr-1 flex-1">
+                {previousUserSnaps.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-[#5F4533]">
+                    No captured camera snaps yet. Snap today&apos;s habit to build your personal
+                    archive!
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {previousUserSnaps.map(snap => {
+                      const photoUrl = getCapturedPhoto(snap)
+                      const visual = getDimensionVisual(snap.dimension)
+                      return (
+                        <div
+                          key={snap.id}
+                          className="rounded-2xl overflow-hidden border border-[#CDB69A] bg-[#FAF4EC] flex flex-col"
+                        >
+                          <div className="relative h-48 bg-[#2C1B10]">
+                            <img
+                              src={photoUrl}
+                              alt={`Day ${snap.day} ${snap.dimension}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/70 text-[11px] font-bold text-white">
+                              Day {snap.day} · {snap.icon || visual.icon} {snap.dimension}
+                            </span>
+                          </div>
+                          <div className="p-3 text-xs text-[#2C1B10] flex items-center justify-between gap-2">
+                            <div>
+                              <div className="text-[#5F4533]">{snap.date}</div>
+                              <div className="font-semibold text-[#2D6A4F]">{snap.co2Saved}</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCapturedPhoto(snap)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold cursor-pointer transition-colors"
+                              title="Delete photo from Previous gallery and Supabase Storage"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             </motion.div>
           </div>
         )}

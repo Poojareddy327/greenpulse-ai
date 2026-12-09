@@ -1,0 +1,19 @@
+name: Keep Supabase & Backend Active
+
+on:
+  schedule:
+    # Runs every 3 days at 06:00 UTC to keep Supabase free tier from 7-day inactivity pause
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping GreenPulse Backend Health & Database
+        run: |
+          BACKEND_URL="${{ vars.BACKEND_URL }}"
+          if [ -z "$BACKEND_URL" ]; then
+            BACKEND_URL="https://greenpulse-api-wv14.onrender.com"
+          fi
+          curl -fsS --max-time 60 "${BACKEND_URL}/health" || echo "Backend wake check attempted"

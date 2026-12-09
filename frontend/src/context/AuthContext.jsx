@@ -1,12 +1,15 @@
 import { createContext, useContext, useState, useEffect } from 'react'
+import {
+  clearUserStorageCaches,
+  getApiBase,
+  syncUserStateFromServer,
+} from '../utils/api'
 
 export const AuthContext = createContext()
 
 const USER_STORAGE_KEY = 'user'
 const TOKEN_STORAGE_KEY = 'gpa_auth_token'
 const LOCAL_ACCOUNTS_KEY = 'gpa_local_accounts'
-
-const getApiBase = () => (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL : '')
 
 const hashLocalPassword = password => {
   let hash = 0
@@ -49,11 +52,16 @@ export const AuthProvider = ({ children }) => {
                 setUser(null)
                 localStorage.removeItem(USER_STORAGE_KEY)
                 localStorage.removeItem(TOKEN_STORAGE_KEY)
+                clearUserStorageCaches()
               } else if (resp.ok) {
-                const data = await resp.json()
-                if (data.user) {
-                  setUser(data.user)
-                  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user))
+                const ct = resp.headers.get('content-type') || ''
+                if (ct.includes('application/json')) {
+                  const data = await resp.json()
+                  if (data.user) {
+                    setUser(data.user)
+                    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user))
+                    await syncUserStateFromServer()
+                  }
                 }
               }
             } catch {
@@ -85,16 +93,23 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify({ email: cleanEmail, password }),
       })
 
+      const ct = resp.headers.get('content-type') || ''
+      if (!ct.includes('application/json')) {
+        throw new TypeError('Backend returned non-JSON response')
+      }
+
       const data = await resp.json().catch(() => ({}))
-      if (!resp.ok) {
+      if (!resp.ok || !data.user) {
         throw new Error(data.detail || 'Invalid email or password.')
       }
 
+      clearUserStorageCaches()
       setUser(data.user)
       localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user))
       if (data.token) {
         localStorage.setItem(TOKEN_STORAGE_KEY, data.token)
       }
+      await syncUserStateFromServer()
       return data.user
     } catch (err) {
       // Only fall back to local registered accounts if backend server is unreachable
@@ -139,16 +154,23 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify({ email: cleanEmail, password, name: cleanName }),
       })
 
+      const ct = resp.headers.get('content-type') || ''
+      if (!ct.includes('application/json')) {
+        throw new TypeError('Backend returned non-JSON response')
+      }
+
       const data = await resp.json().catch(() => ({}))
-      if (!resp.ok) {
+      if (!resp.ok || !data.user) {
         throw new Error(data.detail || 'Registration failed.')
       }
 
+      clearUserStorageCaches()
       setUser(data.user)
       localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user))
       if (data.token) {
         localStorage.setItem(TOKEN_STORAGE_KEY, data.token)
       }
+      await syncUserStateFromServer()
       return data.user
     } catch (err) {
       if (err instanceof TypeError) {
@@ -178,6 +200,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null)
     localStorage.removeItem(USER_STORAGE_KEY)
     localStorage.removeItem(TOKEN_STORAGE_KEY)
+    clearUserStorageCaches()
   }
 
   const value = {

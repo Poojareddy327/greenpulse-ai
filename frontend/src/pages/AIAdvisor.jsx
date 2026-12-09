@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   BookOpen,
 } from 'lucide-react'
+import { getApiBase, getAuthHeaders } from '../utils/api'
 
 const INITIAL_MESSAGES = [
   {
@@ -327,9 +328,7 @@ const AIAdvisor = () => {
     const speechLang = isTeluguText(text) || lang === 'te' ? 'te' : 'en'
 
     try {
-      const endpoint = import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api/voice/speak`
-        : '/api/voice/speak'
+      const endpoint = `${getApiBase()}/api/voice/speak`
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -526,9 +525,7 @@ const AIAdvisor = () => {
           reader.onloadend = async () => {
             try {
               const base64Audio = reader.result.split(',')[1]
-              const endpoint = import.meta.env.VITE_API_URL
-                ? `${import.meta.env.VITE_API_URL}/api/voice/transcribe`
-                : '/api/voice/transcribe'
+              const endpoint = `${getApiBase()}/api/voice/transcribe`
 
               const resp = await fetch(endpoint, {
                 method: 'POST',
@@ -867,9 +864,7 @@ const AIAdvisor = () => {
 
     // 1. Attempt to get dynamic Gemini response from backend
     try {
-      const endpoint = import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api/ai-advisor`
-        : '/api/ai-advisor'
+      const endpoint = `${getApiBase()}/api/ai-advisor`
 
       const historyPayload = [...messages, userMessage].slice(-6).map(m => ({
         role: m.type === 'user' ? 'user' : 'assistant',
@@ -878,7 +873,7 @@ const AIAdvisor = () => {
 
       const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           message: textToSend,
           language,

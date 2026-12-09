@@ -33,6 +33,7 @@ import { useEffect, useMemo, useState } from 'react'
 import WhatIfSimulator from '../components/WhatIfSimulator'
 import EcoWrappedModal from '../components/EcoWrappedModal'
 import { exportToCSV, exportToJSON } from '../utils/exportData'
+import { syncGoalsToServer } from '../utils/api'
 
 const GOALS_STORAGE_KEY = 'gpa_dashboard_goals'
 
@@ -128,13 +129,21 @@ const Dashboard = () => {
     }))
   }
 
+  const updateAndSyncGoals = updater => {
+    setGoals(prev => {
+      const next = updater(prev)
+      syncGoalsToServer(next)
+      return next
+    })
+  }
+
   const handleAddGoal = e => {
     e.preventDefault()
     const cleanTitle = newGoalTitle.trim()
     const parsedTarget = Math.max(1, Number(newGoalTarget) || 100)
     if (!cleanTitle) return
 
-    setGoals(prev => [
+    updateAndSyncGoals(prev => [
       {
         id: Date.now(),
         title: cleanTitle,
@@ -150,7 +159,7 @@ const Dashboard = () => {
   }
 
   const handleToggleGoalComplete = id => {
-    setGoals(prev =>
+    updateAndSyncGoals(prev =>
       prev.map(goal => {
         if (goal.id !== id) return goal
         const nextCompleted = !goal.completed
@@ -164,7 +173,7 @@ const Dashboard = () => {
   }
 
   const handleIncrementGoal = id => {
-    setGoals(prev =>
+    updateAndSyncGoals(prev =>
       prev.map(goal => {
         if (goal.id !== id) return goal
         const step = Math.max(1, Math.round(goal.target * 0.2))
@@ -179,7 +188,7 @@ const Dashboard = () => {
   }
 
   const handleDeleteGoal = id => {
-    setGoals(prev => prev.filter(goal => goal.id !== id))
+    updateAndSyncGoals(prev => prev.filter(goal => goal.id !== id))
   }
 
   const monthlyData = useMemo(
@@ -543,8 +552,8 @@ const Dashboard = () => {
                 key={index}
                 whileHover={{ scale: 1.05 }}
                 className={`p-4 rounded-xl text-center border transition ${badge.unlocked
-                    ? 'bg-[#DCEAD9] border-[#2D6A4F] text-[#2C1B10] shadow-sm'
-                    : 'bg-[#EFE2D1] border-[#CDB69A] text-[#5F4533] opacity-55 grayscale'
+                  ? 'bg-[#DCEAD9] border-[#2D6A4F] text-[#2C1B10] shadow-sm'
+                  : 'bg-[#EFE2D1] border-[#CDB69A] text-[#5F4533] opacity-55 grayscale'
                   }`}
               >
                 <div className="text-4xl mb-2">{badge.icon}</div>
@@ -645,8 +654,8 @@ const Dashboard = () => {
                           onClick={() => handleToggleGoalComplete(goal.id)}
                           title="Mark complete"
                           className={`p-1 rounded cursor-pointer ${goal.completed
-                              ? 'text-[#2D6A4F]'
-                              : 'text-[#5F4533] hover:text-[#2D6A4F]'
+                            ? 'text-[#2D6A4F]'
+                            : 'text-[#5F4533] hover:text-[#2D6A4F]'
                             }`}
                         >
                           <CheckCircle2 className="w-4 h-4" />
