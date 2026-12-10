@@ -33,6 +33,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import EcoWrappedModal from '../components/EcoWrappedModal'
+import { getMilestoneProgress } from '../utils/impactTranslator'
 import {
   deleteSnapPhotoFromServer,
   getApiBase,
@@ -491,43 +492,8 @@ const Challenges = () => {
     },
   ]
 
-  // Milestones Ladder
-  const milestones = [
-    {
-      days: 7,
-      title: 'Bronze Eco Spark',
-      reward: 'Flame Master Badge & +250 Points',
-      icon: '🥉',
-      unlocked: true,
-      current: false,
-    },
-    {
-      days: 30,
-      title: 'Silver Planet Guardian',
-      reward: 'Digital Sustainability Certificate + 2 Freezes',
-      icon: '🥈',
-      unlocked: false,
-      current: true,
-    },
-    {
-      days: 60,
-      title: 'Gold Nature Blazer',
-      reward: 'Organic Bamboo Kit & Exclusive GreenPulse Merch',
-      icon: '🥇',
-      unlocked: false,
-      current: false,
-    },
-    {
-      days: 100,
-      title: '100-DAY GRAND EARTH CHAMPION',
-      reward:
-        '🪴 Real Live Indoor Plant Delivered to Doorstep + 🌳 Tree Planted in Your Name (GPS Cert)',
-      icon: '👑',
-      unlocked: false,
-      current: false,
-      isGrand: true,
-    },
-  ]
+  // Dynamic Milestones Ladder (Day 7, 15, 30, 60 -> Day 100 Grand Plant)
+  const { milestones, nextMilestone, daysToNext } = getMilestoneProgress(streakCount)
 
   // Handle Photo selection from camera/file
   const handlePhotoSelect = e => {
@@ -788,26 +754,25 @@ const Challenges = () => {
   ].sort((a, b) => b.points - a.points)
 
   return (
-    <div className="min-h-screen py-10 px-4">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen py-8 px-4">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Header Title */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           className="text-center"
         >
-          <div className="inline-flex items-center gap-3 mb-2">
-            <div className="p-3 bg-gradient-analytics rounded-2xl shadow-glow-analytics">
-              <Flame className="w-8 h-8 text-white animate-pulse" />
+          <div className="inline-flex items-center gap-2.5 mb-1.5">
+            <div className="p-2.5 bg-gradient-analytics rounded-xl shadow-glow-analytics">
+              <Flame className="w-6 h-6 text-white animate-pulse" />
             </div>
-            <h1 className="text-4xl md:text-5xl font-extrabold text-[#2C1B10] tracking-tight">
-              EcoStreak <span className="text-accent">&</span> Challenges
+            <h1 className="text-3xl md:text-4xl font-extrabold text-[#2C1B10] tracking-tight">
+              EcoStreak <span className="text-accent">&amp;</span> Challenges
             </h1>
           </div>
-          <p className="text-textLight max-w-2xl mx-auto text-sm md:text-base">
-            Snap daily proof of practical green habits with live camera, protect your streak, and
-            receive a <span className="text-[#2E5A36] font-semibold">Real Live Plant</span> at 100
-            days! 🪴🔥
+          <p className="text-textLight max-w-xl mx-auto text-sm">
+            Snap daily eco-habits with live camera and earn a{' '}
+            <span className="text-[#2E5A36] font-semibold">Real Live Plant</span> at 100 days.
           </p>
         </motion.div>
 
@@ -904,12 +869,28 @@ const Challenges = () => {
                 </motion.div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-textMuted pt-1">
-                <span>Day 1 🌱</span>
-                <span>Day 30 📜</span>
-                <span className="text-[#2E5A36] font-bold flex items-center gap-1">
-                  Day 100 🪴 (Real Plant Shipped!)
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] pt-1">
+                {milestones.map(m => (
+                  <span
+                    key={m.days}
+                    className={`px-2 py-0.5 rounded-full font-semibold border transition ${
+                      m.unlocked
+                        ? 'bg-[#DCEAD9] text-[#1B4332] border-[#AFC8AA]'
+                        : m.current
+                          ? 'bg-[#EFE2D1] text-[#8B4F24] border-[#CDB69A]'
+                          : 'bg-[#FAF4EC] text-textMuted border-[#DFCBB3]'
+                    }`}
+                    title={`${m.title}: ${m.reward}`}
+                  >
+                    {m.unlocked ? '✓ ' : ''}
+                    {m.shortLabel}
+                  </span>
+                ))}
+                {nextMilestone && (
+                  <span className="text-[11px] font-semibold text-[#2E5A36]">
+                    Next: {nextMilestone.title} ({daysToNext}d left)
+                  </span>
+                )}
               </div>
 
               <button
@@ -1173,7 +1154,7 @@ const Challenges = () => {
             </div>
 
             {/* Milestones Timeline */}
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {milestones.map(m => (
                 <motion.div
                   key={m.days}

@@ -53,18 +53,18 @@ const CarbonComparison = () => {
   ]
 
   return (
-    <div className="min-h-screen py-12 px-4">
+    <div className="min-h-screen py-8 px-4">
       <div className="max-w-7xl mx-auto">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="text-center mb-12"
+          className="text-center mb-8"
         >
-          <h1 className="text-4xl md:text-5xl font-bold text-[#2C1B10] mb-4">
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#2C1B10] mb-2">
             <span className="text-[#2D6A4F]">Carbon Footprint</span> Comparisons
           </h1>
-          <p className="text-xl text-textLight">
-            Understand your carbon impact in context with global averages
+          <p className="text-sm text-[#5F4533]">
+            See how your monthly footprint compares with India &amp; global averages
           </p>
         </motion.div>
 

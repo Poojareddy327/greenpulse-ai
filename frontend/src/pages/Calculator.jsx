@@ -83,6 +83,15 @@ const Calculator = () => {
   const [isScanningBill, setIsScanningBill] = useState(false)
   const [billResult, setBillResult] = useState(null)
   const [billError, setBillError] = useState(null)
+  const [previousBill, setPreviousBill] = useState(() => {
+    try {
+      const raw = localStorage.getItem('gpa_bill_history')
+      const parsed = raw ? JSON.parse(raw) : null
+      return parsed?.previous || null
+    } catch {
+      return null
+    }
+  })
   const [wrappedOpen, setWrappedOpen] = useState(false)
   const [calculatedSnapshot, setCalculatedSnapshot] = useState(null)
   const [needsRecalculate, setNeedsRecalculate] = useState(false)
@@ -142,6 +151,46 @@ const Calculator = () => {
       }
 
       setBillResult(data)
+
+      try {
+        const rawHist = localStorage.getItem('gpa_bill_history')
+        const hist = rawHist ? JSON.parse(rawHist) : {}
+        const currentEntry = {
+          billAmountInr: Number(data.billAmountInr) || 0,
+          unitsKwh: Number(data.unitsKwh) || 0,
+          provider: data.provider || 'Electricity Board',
+        }
+        let prevEntry = hist.previous || null
+        if (
+          hist.current &&
+          (hist.current.billAmountInr > 0 || hist.current.unitsKwh > 0) &&
+          (hist.current.billAmountInr !== currentEntry.billAmountInr ||
+            hist.current.unitsKwh !== currentEntry.unitsKwh)
+        ) {
+          prevEntry = hist.current
+        }
+        localStorage.setItem(
+          'gpa_bill_history',
+          JSON.stringify({ current: currentEntry, previous: prevEntry })
+        )
+        setPreviousBill(prevEntry)
+
+        const rawCalc = localStorage.getItem('gpa_calculator_summary')
+        const existingCalc = rawCalc ? JSON.parse(rawCalc) : {}
+        localStorage.setItem(
+          'gpa_calculator_summary',
+          JSON.stringify({
+            ...existingCalc,
+            electricity: currentEntry.unitsKwh || existingCalc.electricity || 250,
+            billAmountInr: currentEntry.billAmountInr || existingCalc.billAmountInr || null,
+            previousBillAmountInr: prevEntry?.billAmountInr || null,
+            previousElectricity: prevEntry?.unitsKwh || null,
+          })
+        )
+      } catch {
+        // ignore storage errors
+      }
+
       if (data.unitsKwh > 0) {
         const clampedUnits = Math.min(700, Math.max(50, Math.round(data.unitsKwh)))
         setActivePersona(null)
@@ -440,6 +489,8 @@ const Calculator = () => {
           water: snapshot.water,
           electricity: snapshot.electricity,
           billAmountInr: billResult?.billAmountInr || null,
+          previousBillAmountInr: previousBill?.billAmountInr || null,
+          previousElectricity: previousBill?.unitsKwh || null,
         })
       )
     } catch {
@@ -714,6 +765,67 @@ const Calculator = () => {
                       <span>{step}</span>
                     </div>
                   ))}
+                  {(() => {
+                    const currInr = Number(billResult.billAmountInr) || 0
+                    const currUnits = Number(billResult.unitsKwh) || 0
+                    const prevInr = Number(previousBill?.billAmountInr) || 0
+                    const prevUnits = Number(previousBill?.unitsKwh) || 0
+                    const diffInr = prevInr > 0 && currInr > 0 ? prevInr - currInr : null
+                    const diffUnits = prevUnits > 0 && currUnits > 0 ? prevUnits - currUnits : null
+                    return (
+                      <div className="pt-1.5 mt-1 border-t border-[#AFC8AA]/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <label className="inline-flex items-center gap-1.5 text-[#1B4332] font-medium">
+                          <span>Last month ₹:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 2900"
+                            value={previousBill?.billAmountInr || ''}
+                            onChange={e => {
+                              const val = Math.max(0, Number(e.target.value) || 0)
+                              const updatedPrev = val > 0 ? { ...previousBill, billAmountInr: val } : null
+                              setPreviousBill(updatedPrev)
+                              try {
+                                const rawHist = localStorage.getItem('gpa_bill_history')
+                                const hist = rawHist ? JSON.parse(rawHist) : {}
+                                localStorage.setItem(
+                                  'gpa_bill_history',
+                                  JSON.stringify({ ...hist, previous: updatedPrev })
+                                )
+                                const rawCalc = localStorage.getItem('gpa_calculator_summary')
+                                if (rawCalc) {
+                                  const calc = JSON.parse(rawCalc)
+                                  localStorage.setItem(
+                                    'gpa_calculator_summary',
+                                    JSON.stringify({
+                                      ...calc,
+                                      previousBillAmountInr: val > 0 ? val : null,
+                                    })
+                                  )
+                                }
+                              } catch {
+                                // ignore storage errors
+                              }
+                            }}
+                            className="w-20 px-2 py-0.5 rounded-md bg-[#FAF4EC] border border-[#AFC8AA] text-[#2C1B10] font-semibold focus:outline-none focus:border-[#2D6A4F]"
+                          />
+                        </label>
+                        {diffInr !== null && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-bold ${
+                              diffInr >= 0
+                                ? 'bg-[#2D6A4F] text-[#FAF4EC]'
+                                : 'bg-[#EFE2D1] text-[#8B4F24] border border-[#CDB69A]'
+                            }`}
+                          >
+                            {diffInr >= 0
+                              ? `Saved ₹${diffInr.toLocaleString('en-IN')}${diffUnits > 0 ? ` (${diffUnits} kWh)` : ''} vs last month`
+                              : `+₹${Math.abs(diffInr).toLocaleString('en-IN')} vs last month`}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
               )}
 

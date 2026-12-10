@@ -27,13 +27,17 @@ import {
   Receipt,
   Users,
   X,
+  LayoutDashboard,
+  Activity,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
-import WhatIfSimulator from '../components/WhatIfSimulator'
+import AnalyticsSection from '../components/AnalyticsSection'
+import DailyVoiceTip from '../components/DailyVoiceTip'
 import EcoWrappedModal from '../components/EcoWrappedModal'
 import { exportToCSV, exportToJSON } from '../utils/exportData'
 import { syncGoalsToServer } from '../utils/api'
+import { formatCo2ComparisonLine, getMilestoneProgress } from '../utils/impactTranslator'
 
 const GOALS_STORAGE_KEY = 'gpa_dashboard_goals'
 
@@ -62,6 +66,8 @@ const readInitialSummary = () => {
       water: Number(calc.water) || 2800,
       electricity: Number(calc.electricity) || 0,
       billAmountInr: Number(calc.billAmountInr) || 0,
+      previousBillAmountInr: Number(calc.previousBillAmountInr) || 0,
+      previousElectricity: Number(calc.previousElectricity) || 0,
       score: plan?.projectedScore || Number(calc.score) || 88,
       planSavingsInr: plan?.yearlySavingsInr || calc.appliedPlanSavingsInr || 0,
       streakDays: rawStreak !== null ? Number(JSON.parse(rawStreak)) || 14 : 14,
@@ -73,6 +79,8 @@ const readInitialSummary = () => {
       water: 2800,
       electricity: 0,
       billAmountInr: 0,
+      previousBillAmountInr: 0,
+      previousElectricity: 0,
       score: 88,
       planSavingsInr: 0,
       streakDays: 14,
@@ -103,8 +111,16 @@ const getRatingLabel = score => {
   return 'Starter'
 }
 
+const DASHBOARD_VIEWS = [
+  { id: 'personal', label: 'My Overview', icon: LayoutDashboard },
+  { id: 'analytics', label: 'Impact Analytics', icon: Activity },
+]
+
 const Dashboard = () => {
-  const [liveSummary, setLiveSummary] = useState(readInitialSummary)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const activeView = tabParam === 'analytics' ? 'analytics' : 'personal'
+  const [liveSummary] = useState(readInitialSummary)
   const [goals, setGoals] = useState(readSavedGoals)
   const [showAddGoal, setShowAddGoal] = useState(false)
   const [newGoalTitle, setNewGoalTitle] = useState('')
@@ -119,15 +135,6 @@ const Dashboard = () => {
       // ignore storage errors
     }
   }, [goals])
-
-  const handlePlanApplied = plan => {
-    setLiveSummary(prev => ({
-      ...prev,
-      score: plan.projectedScore,
-      planSavingsInr: plan.yearlySavingsInr,
-      carbon: Math.max(20, Math.round((prev.carbon * 12 - plan.yearlyCo2CutKg) / 12)),
-    }))
-  }
 
   const updateAndSyncGoals = updater => {
     setGoals(prev => {
@@ -267,6 +274,18 @@ const Dashboard = () => {
   }, [liveSummary])
 
   const plantStreakPct = Math.min(100, Math.round((liveSummary.streakDays / 100) * 100))
+  const milestoneState = useMemo(
+    () => getMilestoneProgress(liveSummary.streakDays),
+    [liveSummary.streakDays]
+  )
+  const billDeltaInr =
+    liveSummary.previousBillAmountInr > 0 && liveSummary.billAmountInr > 0
+      ? liveSummary.previousBillAmountInr - liveSummary.billAmountInr
+      : null
+  const billDeltaKwh =
+    liveSummary.previousElectricity > 0 && liveSummary.electricity > 0
+      ? liveSummary.previousElectricity - liveSummary.electricity
+      : null
 
   const handleExportCSV = () => {
     exportToCSV(monthlyData, 'greenpulse-monthly-impact.csv')
@@ -288,21 +307,25 @@ const Dashboard = () => {
     setTimeout(() => setExportNotice(''), 2500)
   }
 
+  const handleViewChange = viewId => {
+    setSearchParams(viewId === 'personal' ? {} : { tab: viewId })
+  }
+
   return (
-    <div className="min-h-screen py-12 px-4">
+    <div className="min-h-screen py-8 px-4">
       <div className="max-w-7xl mx-auto">
-        {/* Header + Export / Share Actions */}
+        {/* Compact Header + Export / Share Actions */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+          className="mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
         >
           <div>
-            <h1 className="text-4xl font-bold text-[#2C1B10] mb-2">
-              Your <span className="text-[#2D6A4F]">Sustainability Dashboard</span>
+            <h1 className="text-3xl font-bold text-[#2C1B10] mb-1">
+              Your <span className="text-[#2D6A4F]">Eco Dashboard</span>
             </h1>
-            <p className="text-[#5F4533]">
-              Live impact synced with your Calculator, Bill Scanner, EcoSnaps &amp; What-If Plan
+            <p className="text-sm text-[#5F4533]">
+              Track your monthly footprint, streaks, bills, and detailed analytics at a glance
             </p>
           </div>
 
@@ -339,8 +362,38 @@ const Dashboard = () => {
           </div>
         </motion.div>
 
-        {/* Stats Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+        {/* Segmented Dashboard Tabs */}
+        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[#EFE2D1] border border-[#CDB69A] mb-6">
+          {DASHBOARD_VIEWS.map(view => {
+            const ViewIcon = view.icon
+            const isSelected = activeView === view.id
+            return (
+              <button
+                key={view.id}
+                type="button"
+                onClick={() => handleViewChange(view.id)}
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#2D6A4F] text-[#FAF4EC] shadow-sm'
+                    : 'text-[#5F4533] hover:bg-[#DFCBB3]/70 hover:text-[#2C1B10]'
+                }`}
+              >
+                <ViewIcon className="w-4 h-4" />
+                <span>{view.label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {activeView === 'personal' && (
+          <>
+            {/* 1-Tap Daily Voice Eco-Tip */}
+            <div className="mb-4">
+              <DailyVoiceTip compact />
+            </div>
+
+            {/* Stats Overview */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
           <StatCard
             icon={TrendingDown}
             label="Carbon Footprint"
@@ -375,8 +428,14 @@ const Dashboard = () => {
           />
         </div>
 
+        {/* Relatable Local Impact Strip */}
+        <div className="mb-5 px-4 py-2 rounded-xl bg-[#DCEAD9]/70 border border-[#AFC8AA] text-xs font-medium text-[#1B4332]">
+          🛵 Monthly Footprint ({liveSummary.carbon} kg CO₂):{' '}
+          {formatCo2ComparisonLine(liveSummary.carbon, 'footprint')}
+        </div>
+
         {/* Live 100-Day Plant Streak & Scanned Bill Summary Strip */}
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
+        <div className="grid md:grid-cols-2 gap-4 mb-6">
           <div className="glass-card p-5 border border-[#CDB69A] flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -409,8 +468,12 @@ const Dashboard = () => {
                 />
               </div>
               <div className="flex justify-between text-[11px] font-medium text-[#5F4533] mt-1">
-                <span>{plantStreakPct}% toward free indoor plant delivery</span>
-                <span>{Math.max(0, 100 - liveSummary.streakDays)} days left</span>
+                <span>
+                  {milestoneState.nextMilestone
+                    ? `Next: Day ${milestoneState.nextMilestone.days} ${milestoneState.nextMilestone.icon} (${milestoneState.daysToNext}d left)`
+                    : '100-Day Live Plant Unlocked! 🪴'}
+                </span>
+                <span>{plantStreakPct}% toward 100d</span>
               </div>
             </div>
           </div>
@@ -434,6 +497,19 @@ const Dashboard = () => {
                         ? ` • Target Save: ₹${liveSummary.planSavingsInr.toLocaleString('en-IN')}/yr`
                         : ''}
                     </div>
+                    {billDeltaInr !== null && (
+                      <div
+                        className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          billDeltaInr >= 0
+                            ? 'bg-[#DCEAD9] text-[#1B4332] border border-[#AFC8AA]'
+                            : 'bg-[#EFE2D1] text-[#8B4F24] border border-[#CDB69A]'
+                        }`}
+                      >
+                        {billDeltaInr >= 0
+                          ? `Saved ₹${billDeltaInr.toLocaleString('en-IN')}${billDeltaKwh > 0 ? ` (${billDeltaKwh} kWh)` : ''} vs last month`
+                          : `+₹${Math.abs(billDeltaInr).toLocaleString('en-IN')} vs last month`}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -463,22 +539,19 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Interactive What-If Savings & Carbon Simulator */}
-        <WhatIfSimulator onPlanApplied={handlePlanApplied} />
-
         {/* Charts */}
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
+        <div className="grid md:grid-cols-2 gap-4 mb-6">
           {/* Trend Chart */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="glass-card p-6"
+            className="glass-card p-5"
           >
-            <h3 className="text-xl font-bold text-[#2C1B10] mb-6 flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-[#2D6A4F]" />
+            <h3 className="text-lg font-bold text-[#2C1B10] mb-4 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#2D6A4F]" />
               Monthly Trends (Live Sync)
             </h3>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={240}>
               <LineChart data={monthlyData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFCBB3" />
                 <XAxis dataKey="month" stroke="#5F4533" />
@@ -512,13 +585,13 @@ const Dashboard = () => {
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="glass-card p-6"
+            className="glass-card p-5"
           >
-            <h3 className="text-xl font-bold text-[#2C1B10] mb-6 flex items-center gap-2">
-              <Zap className="w-5 h-5 text-[#2D6A4F]" />
+            <h3 className="text-lg font-bold text-[#2C1B10] mb-4 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-[#2D6A4F]" />
               Impact by Category
             </h3>
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={240}>
               <BarChart data={categoryData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFCBB3" />
                 <XAxis dataKey="category" stroke="#5F4533" />
@@ -540,23 +613,23 @@ const Dashboard = () => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="glass-card p-6 mb-8"
+          className="glass-card p-5 mb-6"
         >
-          <h3 className="text-xl font-bold text-[#2C1B10] mb-6 flex items-center gap-2">
-            <Award className="w-5 h-5 text-[#2D6A4F]" />
+          <h3 className="text-lg font-bold text-[#2C1B10] mb-4 flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#2D6A4F]" />
             Your Achievements
           </h3>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
             {badges.map((badge, index) => (
               <motion.div
                 key={index}
-                whileHover={{ scale: 1.05 }}
-                className={`p-4 rounded-xl text-center border transition ${badge.unlocked
+                whileHover={{ scale: 1.03 }}
+                className={`p-3.5 rounded-xl text-center border transition ${badge.unlocked
                   ? 'bg-[#DCEAD9] border-[#2D6A4F] text-[#2C1B10] shadow-sm'
                   : 'bg-[#EFE2D1] border-[#CDB69A] text-[#5F4533] opacity-55 grayscale'
                   }`}
               >
-                <div className="text-4xl mb-2">{badge.icon}</div>
+                <div className="text-3xl mb-1.5">{badge.icon}</div>
                 <div className="text-sm font-bold">{badge.name}</div>
                 <div className="text-[11px] font-medium text-[#2E5A36] mt-0.5">
                   {badge.unlocked ? 'Unlocked' : 'Locked'}
@@ -567,7 +640,7 @@ const Dashboard = () => {
         </motion.div>
 
         {/* Goals & Activities Grid */}
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
+        <div className="grid md:grid-cols-2 gap-4 mb-6">
           {/* Interactive Goals Section */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
@@ -728,7 +801,7 @@ const Dashboard = () => {
           className="glass-card p-6"
         >
           <h3 className="text-xl font-bold text-[#2C1B10] mb-6">Quick Actions</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <Link to="/calculator">
               <motion.div
                 whileHover={{ scale: 1.04, y: -4 }}
@@ -738,6 +811,16 @@ const Dashboard = () => {
                 <div className="text-sm font-semibold text-[#2C1B10]">
                   Calculate &amp; Scan Bill
                 </div>
+                <ArrowRight className="w-4 h-4 mx-auto mt-2 text-[#2D6A4F] opacity-0 group-hover:opacity-100 transition-opacity" />
+              </motion.div>
+            </Link>
+            <Link to="/simulator">
+              <motion.div
+                whileHover={{ scale: 1.04, y: -4 }}
+                className="p-4 bg-[#EFE2D1] hover:bg-[#DCEAD9]/70 rounded-xl text-center cursor-pointer border border-[#CDB69A] hover:border-[#2D6A4F] transition-all group"
+              >
+                <div className="text-3xl mb-2">🎛️</div>
+                <div className="text-sm font-semibold text-[#2C1B10]">What-If Simulator</div>
                 <ArrowRight className="w-4 h-4 mx-auto mt-2 text-[#2D6A4F] opacity-0 group-hover:opacity-100 transition-opacity" />
               </motion.div>
             </Link>
@@ -773,6 +856,13 @@ const Dashboard = () => {
             </Link>
           </div>
         </motion.div>
+          </>
+        )}
+
+        {/* Combined End-User Analytics */}
+        {activeView === 'analytics' && (
+          <AnalyticsSection liveSummary={liveSummary} greenPoints={greenPoints} />
+        )}
       </div>
 
       {/* Shareable Eco-Wrapped Impact Card Modal */}
@@ -795,15 +885,19 @@ const Dashboard = () => {
 }
 
 const StatCard = ({ icon: Icon, label, value, change, positive }) => (
-  <motion.div whileHover={{ scale: 1.02, y: -5 }} className="glass-card p-6">
-    <div className="flex items-center justify-between mb-4">
-      <Icon className="w-8 h-8 text-[#2D6A4F]" />
-      <span className={`text-sm font-semibold ${positive ? 'text-[#2E5A36]' : 'text-[#991B1B]'}`}>
+  <motion.div whileHover={{ scale: 1.02, y: -3 }} className="glass-card p-5">
+    <div className="flex items-center justify-between mb-3">
+      <Icon className="w-6 h-6 text-[#2D6A4F]" />
+      <span
+        className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+          positive ? 'bg-[#DCEAD9] text-[#2E5A36]' : 'bg-red-100 text-[#991B1B]'
+        }`}
+      >
         {change}
       </span>
     </div>
-    <div className="text-3xl font-bold text-[#2C1B10] mb-1">{value}</div>
-    <div className="text-sm text-[#5F4533]">{label}</div>
+    <div className="text-2xl font-bold text-[#2C1B10] mb-0.5">{value}</div>
+    <div className="text-xs font-medium text-[#5F4533]">{label}</div>
   </motion.div>
 )
 

@@ -4,8 +4,8 @@ import { Activity, Leaf, Flame, Bot, Globe } from 'lucide-react'
 const Footer = () => {
   const exploreLinks = [
     { label: 'Carbon Calculator', path: '/calculator' },
-    { label: 'Personal Dashboard', path: '/dashboard' },
-    { label: 'Predictive Analytics', path: '/analytics' },
+    { label: 'Carbon Dashboard & Analytics', path: '/dashboard' },
+    { label: 'What-If Simulator', path: '/simulator' },
     { label: 'EcoSnap Challenges', path: '/challenges' },
   ]
 
@@ -17,8 +17,8 @@ const Footer = () => {
   ]
 
   return (
-    <footer className="relative z-10 border-t border-[#C5AC8D] bg-[#DFCBB3]/90 backdrop-blur-xl mt-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <footer className="relative z-10 border-t border-[#C5AC8D] bg-[#DFCBB3]/90 backdrop-blur-xl mt-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Brand */}
           <div className="md:col-span-2 space-y-4">

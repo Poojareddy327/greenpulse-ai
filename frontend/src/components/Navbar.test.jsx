@@ -30,7 +30,11 @@ describe('Navbar Component', () => {
     expect(screen.getByText('Home')).toBeInTheDocument()
     expect(screen.getByText('Calculator')).toBeInTheDocument()
     expect(screen.getByText('Dashboard')).toBeInTheDocument()
-    expect(screen.getByText('Analytics')).toBeInTheDocument()
+    expect(screen.getByText('What-If')).toBeInTheDocument()
+    expect(screen.getByText('Offsets')).toBeInTheDocument()
+    expect(screen.getByText('AI Advisor')).toBeInTheDocument()
+    expect(screen.getByText('Challenges')).toBeInTheDocument()
+    expect(screen.getByText('Learning')).toBeInTheDocument()
   })
 
   it('shows Sign In button when user is not logged in', () => {

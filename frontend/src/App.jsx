@@ -6,7 +6,7 @@ import FloatingEcoAdvisor from './components/FloatingEcoAdvisor'
 import Home from './pages/Home'
 import Calculator from './pages/Calculator'
 import Dashboard from './pages/Dashboard'
-import Analytics from './pages/Analytics'
+import WhatIfSimulatorPage from './pages/WhatIfSimulatorPage'
 import AIAdvisor from './pages/AIAdvisor'
 import Challenges from './pages/Challenges'
 import Learning from './pages/Learning'
@@ -87,7 +87,23 @@ const AppShell = () => {
             path="/analytics"
             element={
               <ProtectedRoute>
-                <Analytics />
+                <Navigate to="/dashboard?tab=analytics" replace />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/simulator"
+            element={
+              <ProtectedRoute>
+                <WhatIfSimulatorPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/what-if"
+            element={
+              <ProtectedRoute>
+                <Navigate to="/simulator" replace />
               </ProtectedRoute>
             }
           />

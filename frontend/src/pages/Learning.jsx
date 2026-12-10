@@ -656,27 +656,24 @@ const Learning = () => {
   }, 0)
 
   return (
-    <div className="min-h-screen py-10 px-4">
-      <div className="max-w-7xl mx-auto space-y-8">
-        {/* ============================================================ */}
+    <div className="min-h-screen py-8 px-4">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* HEADER SECTION */}
-        {/* ============================================================ */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="text-center space-y-3"
+          className="text-center space-y-2"
         >
-          <div className="inline-flex items-center gap-3 mb-1">
-            <div className="p-3 bg-gradient-analytics rounded-2xl shadow-glow-analytics">
-              <BookOpen className="w-8 h-8 text-white" />
+          <div className="inline-flex items-center gap-2.5 mb-0.5">
+            <div className="p-2.5 bg-gradient-analytics rounded-xl shadow-glow-analytics">
+              <BookOpen className="w-6 h-6 text-white" />
             </div>
-            <h1 className="text-4xl md:text-5xl font-extrabold text-[#2C1B10] tracking-tight">
+            <h1 className="text-3xl md:text-4xl font-extrabold text-[#2C1B10] tracking-tight">
               Eco <span className="text-primary">Learning Hub</span>
             </h1>
           </div>
-          <p className="text-textLight max-w-2xl mx-auto text-sm md:text-base">
-            Master climate science, read interactive guides, pass quizzes, and level up your carbon
-            intelligence! 🎓🌱
+          <p className="text-textLight max-w-xl mx-auto text-sm">
+            Short eco-guides, practical checklists, and quick quizzes.
           </p>
         </motion.div>
 
@@ -712,7 +709,7 @@ const Learning = () => {
           </div>
 
           <div className="glass-card p-4 rounded-2xl border border-[#CDB69A] flex items-center gap-3">
-            <div className="p-3 rounded-xl bg-[#DCEAD9]0/20 text-[#2E5A36] border border-[#AFC8AA]">
+            <div className="p-3 rounded-xl bg-[#DCEAD9] text-[#2E5A36] border border-[#AFC8AA]">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>

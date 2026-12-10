@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Info,
   ArrowRight,
+  ExternalLink,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -48,6 +49,8 @@ const INDIAN_PROJECTS = [
     impactMetric: '1 ton CO₂ = ~40 trees planted & cared for',
     verified: 'Verified Community Plantation',
     coBenefit: '+More shade, cooler streets & groundwater recharge',
+    officialUrl: 'https://forests.telangana.gov.in/',
+    officialLabel: 'Telangana Forest Dept (Haritha Haram)',
     image: '🌳',
   },
   {
@@ -63,6 +66,8 @@ const INDIAN_PROJECTS = [
     impactMetric: '1 ton CO₂ = ~1,200 units (kWh) clean solar power',
     verified: 'Clean Solar Standard',
     coBenefit: '+Free daytime electricity for classrooms & fans',
+    officialUrl: 'https://pmsuryaghar.gov.in/',
+    officialLabel: 'PM Surya Ghar (MNRE)',
     image: '☀️',
   },
   {
@@ -78,6 +83,8 @@ const INDIAN_PROJECTS = [
     impactMetric: '1 ton CO₂ = ~600 kg waste turned into clean gas',
     verified: 'Rural Clean Cooking',
     coBenefit: '+Saves LPG cylinders & stops smoke pollution',
+    officialUrl: 'https://gobardhan.sbm.gov.in/',
+    officialLabel: 'GOBARdhan Portal (SBM-G)',
     image: '♻️',
   },
   {
@@ -93,6 +100,8 @@ const INDIAN_PROJECTS = [
     impactMetric: '1 ton CO₂ = ~1,400 kWh electricity saved by LEDs',
     verified: 'Municipal Energy Efficiency',
     coBenefit: '+Lower town power bills & cleaner lake water',
+    officialUrl: 'https://eeslindia.org/',
+    officialLabel: 'EESL Street Lighting Programme',
     image: '💡',
   },
 ]
@@ -393,25 +402,24 @@ const CarbonOffsets = () => {
   }
 
   return (
-    <div className="min-h-screen py-10 px-4 bg-[#EADBC8]">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen py-8 px-4 bg-[#EADBC8]">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* Header + Currency Toggle */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          className="text-center space-y-3"
+          className="text-center space-y-2.5"
         >
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#DCEAD9] text-[#2D6A4F] border border-[#AFC8AA] text-xs font-bold">
+          <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#DCEAD9] text-[#2D6A4F] border border-[#AFC8AA] text-xs font-bold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Step 2 After Reduction · Verified Indian Climate Projects</span>
+            <span>Verified Indian Climate Projects</span>
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold text-[#2C1B10]">
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#2C1B10]">
             <span className="text-[#2D6A4F]">Carbon Offset</span> Marketplace
           </h1>
-          <p className="text-sm sm:text-base text-[#5F4533] max-w-2xl mx-auto">
-            Busy schedule and no time for daily EcoSnap streaks? Balance your unavoidable travel,
-            AC, and power CO₂ by sponsoring familiar local projects—or redeem EcoPoints from your
-            streaks for free!
+          <p className="text-sm text-[#5F4533] max-w-xl mx-auto">
+            Balance unavoidable travel &amp; power CO₂ via local Indian projects—or redeem your
+            EcoPoints for free.
           </p>
 
           <div className="inline-flex items-center rounded-xl bg-[#FAF4EC] border border-[#CDB69A] p-1 text-xs font-bold">
@@ -436,35 +444,25 @@ const CarbonOffsets = () => {
           </div>
         </motion.div>
 
-        {/* Simple Explainer Strip: Busy User vs Active Streak Story */}
-        <div className="glass-card p-5 rounded-2xl border border-[#DFCBB3] bg-[#F6EDE0]">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#2D6A4F] mb-3">
-            <Info className="w-4 h-4" />
-            <span>How Carbon Offsets Work (Simple Guide)</span>
+        {/* Crisp 3-Step Strip */}
+        <div className="grid sm:grid-cols-3 gap-3 text-xs text-[#2C1B10]">
+          <div className="p-3.5 rounded-xl bg-[#F6EDE0] border border-[#DFCBB3] flex items-center gap-2.5">
+            <Info className="w-4 h-4 text-[#2D6A4F] shrink-0" />
+            <span>
+              <strong>1. Busy Schedule?</strong> Balance 1.5–3.5t yearly CO₂ here anytime.
+            </span>
           </div>
-          <div className="grid md:grid-cols-3 gap-4 text-xs text-[#2C1B10]">
-            <div className="p-3.5 rounded-xl bg-[#FAF4EC] border border-[#E6D6C3] space-y-1">
-              <div className="font-bold text-[#2D6A4F]">1. Too Busy for Daily Streaks?</div>
-              <p className="text-[#5F4533] leading-relaxed">
-                Everyday car rides, AC, and power leave <strong>1.5–3.5 tons CO₂/year</strong>. If
-                you are busy to log daily EcoSnaps, you can balance that CO₂ directly here.
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-[#FAF4EC] border border-[#E6D6C3] space-y-1">
-              <div className="font-bold text-[#2D6A4F]">2. Pay NGO or Redeem Points</div>
-              <p className="text-[#5F4533] leading-relaxed">
-                Support familiar work like <strong>Haritha Haram trees</strong> or{' '}
-                <strong>school solar</strong> (<strong>₹950–₹1,200/ton</strong>)—or spend{' '}
-                <strong>EcoPoints</strong> from Challenges for <strong>₹0 free</strong>!
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-[#FAF4EC] border border-[#E6D6C3] space-y-1">
-              <div className="font-bold text-[#2D6A4F]">3. Hit Net Zero + Get Certificate</div>
-              <p className="text-[#5F4533] leading-relaxed">
-                Your neutrality progress reaches <strong>100%</strong>, saves cleanly to Supabase,
-                and generates an instant <strong>downloadable Certificate PNG</strong>.
-              </p>
-            </div>
+          <div className="p-3.5 rounded-xl bg-[#F6EDE0] border border-[#DFCBB3] flex items-center gap-2.5">
+            <Leaf className="w-4 h-4 text-[#2D6A4F] shrink-0" />
+            <span>
+              <strong>2. EcoPoints or Sponsor:</strong> Redeem EcoPoints free (₹0) or pick a project.
+            </span>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F6EDE0] border border-[#DFCBB3] flex items-center gap-2.5">
+            <Award className="w-4 h-4 text-[#2D6A4F] shrink-0" />
+            <span>
+              <strong>3. Instant Certificate:</strong> Hit 100% Net Zero &amp; download PNG.
+            </span>
           </div>
         </div>
 
@@ -638,46 +636,63 @@ const CarbonOffsets = () => {
 
         {/* Quick Packages */}
         <div>
-          <h2 className="text-2xl font-bold mb-5 text-center text-[#2C1B10]">
+          <h2 className="text-2xl font-bold mb-4 text-center text-[#2C1B10]">
             Quick Carbon Offset Bundles
           </h2>
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-3 gap-5 items-stretch">
             {OFFSET_BUNDLES.map((pkg, index) => (
               <motion.div
                 key={pkg.id}
-                initial={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.06 }}
-                className={`glass-card p-6 text-center relative bg-[#FAF4EC] ${
-                  pkg.popular ? 'border-2 border-[#2D6A4F]' : 'border border-[#CDB69A]'
+                transition={{ delay: index * 0.05 }}
+                className={`glass-card p-5 text-center bg-[#FAF4EC] flex flex-col justify-between ${
+                  pkg.popular ? 'border-2 border-[#2D6A4F] shadow-md' : 'border border-[#CDB69A]'
                 }`}
               >
-                {pkg.popular && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#2D6A4F] text-[#FAF4EC] px-4 py-1 rounded-full text-xs font-bold">
-                    Most Popular
+                <div>
+                  <div className="h-6 flex items-center justify-center mb-2">
+                    {pkg.popular ? (
+                      <span className="bg-[#2D6A4F] text-[#FAF4EC] px-3 py-0.5 rounded-full text-[11px] font-bold">
+                        Most Popular
+                      </span>
+                    ) : (
+                      <span className="bg-[#EFE2D1] text-[#5F4533] border border-[#CDB69A] px-3 py-0.5 rounded-full text-[11px] font-semibold">
+                        {pkg.tons === 1 ? 'Starter Pack' : 'Best Value'}
+                      </span>
+                    )}
                   </div>
-                )}
-                <div className="text-xs font-bold uppercase text-[#5F4533] mb-1">{pkg.name}</div>
-                <div className="text-4xl font-black text-[#2D6A4F] mb-1">{pkg.tons}t</div>
-                <div className="text-xs text-[#5F4533] mb-2">{pkg.subtitle}</div>
-                <div className="text-[11px] font-semibold text-[#2C1B10] mb-3">
-                  Supports: {pkg.project.name}
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#5F4533] mb-1">
+                    {pkg.name}
+                  </div>
+                  <div className="text-4xl font-black text-[#2D6A4F] mb-1">{pkg.tons}t</div>
+                  <div className="text-xs text-[#5F4533] mb-2">{pkg.subtitle}</div>
+                  <div className="text-[11px] font-semibold text-[#2C1B10] mb-3">
+                    {pkg.project.name}
+                  </div>
                 </div>
-                <div className="text-2xl font-extrabold text-[#2C1B10] mb-1">
-                  {formatMoney(pkg.bundleInr)}
+
+                <div>
+                  <div className="text-2xl font-extrabold text-[#2C1B10] mb-0.5">
+                    {formatMoney(pkg.bundleInr)}
+                  </div>
+                  <div className="text-xs font-semibold text-[#2E5A36] mb-4">
+                    {pkg.savingsInr > 0
+                      ? `Saves ${formatMoney(pkg.savingsInr)}`
+                      : 'Standard verified rate'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addProjectToCart(pkg.project, pkg.tons, pkg.bundleInr, pkg.name)}
+                    className={`w-full py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                      pkg.popular
+                        ? 'bg-[#2D6A4F] hover:bg-[#23533D] text-[#FAF4EC] shadow-sm'
+                        : 'btn-primary py-2.5'
+                    }`}
+                  >
+                    Select Bundle
+                  </button>
                 </div>
-                <div className="text-xs font-semibold text-[#2E5A36] mb-4 h-4">
-                  {pkg.savingsInr > 0
-                    ? `Bundle saves ${formatMoney(pkg.savingsInr)}!`
-                    : 'Standard verified rate'}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => addProjectToCart(pkg.project, pkg.tons, pkg.bundleInr, pkg.name)}
-                  className="btn-primary w-full cursor-pointer"
-                >
-                  Select Bundle
-                </button>
               </motion.div>
             ))}
           </div>
@@ -753,6 +768,18 @@ const CarbonOffsets = () => {
                       <div className="font-bold text-[#2D6A4F]">{project.impactMetric}</div>
                       <div className="text-[#5F4533]">{project.coBenefit}</div>
                     </div>
+
+                    {project.officialUrl && (
+                      <a
+                        href={project.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2D6A4F] hover:text-[#1B4332] hover:underline transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>Official Website: {project.officialLabel}</span>
+                      </a>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#DFCBB3]">
@@ -789,7 +816,7 @@ const CarbonOffsets = () => {
               <span>Your Carbon Offset Ledger ({pledgeHistory.length})</span>
             </h3>
             <span className="text-xs text-[#5F4533]">
-              Synced to your Supabase account · Instant certificate export
+              Saved to your profile · Instant certificate export
             </span>
           </div>
 
